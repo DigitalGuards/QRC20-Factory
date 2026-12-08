@@ -1,10 +1,10 @@
-const config = require("./config.json")
 const contractCompiler = require("./contract-compiler")
 const { Web3 } = require('@theqrl/web3')
-const { getHexSeedFromMnemonic } = require("./utils/getHexSeedFromMnemonic");
+const { readDeployerSeed } = require("./utils/deployerSeed");
 const {
     assertContractCode,
     assertExpectedChain,
+    loadNetworkConfig,
     requireConfirmationCount,
     requireExpectedChainId,
     requireQAddress,
@@ -13,22 +13,23 @@ const {
 } = require("./utils/deploymentSafety");
 require('dotenv').config()
 
+const config = loadNetworkConfig()
 const provider = requireRpcUrl(process.env.RPC_URL)
 const expectedChainId = requireExpectedChainId(config.chain_id)
 const requiredConfirmations = requireConfirmationCount(config.tx_required_confirmations)
 const web3 = new Web3(new Web3.providers.HttpProvider(provider))
 
-const mnemonic = process.env.MNEMONIC
-const hexseed = getHexSeedFromMnemonic(mnemonic)
-
-if (!hexseed) {
-    console.log("You need to enter a dilithium hexseed for this to work.")
+let hexseed
+try {
+    hexseed = readDeployerSeed()
+} catch (error) {
+    console.error(error.message)
     process.exit(1)
 }
 
 const acc = web3.qrl.accounts.seedToAccount(hexseed)
 requireQAddress(acc.address, "deployer address")
-web3.qrl.wallet?.add(hexseed)
+web3.qrl.accounts.wallet.add(hexseed)
 
 const deployMyTokenContract = async () => {
     const chainId = await assertExpectedChain(web3, expectedChainId, config.genesis_hash)

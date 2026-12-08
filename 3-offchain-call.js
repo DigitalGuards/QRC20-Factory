@@ -1,16 +1,17 @@
 const contractCompiler = require("./contract-compiler")
-const config = require("./config.json")
 const { Web3 } = require('@theqrl/web3')
 const {
     Q_ZERO_ADDRESS,
     assertContractCode,
     assertExpectedChain,
+    loadNetworkConfig,
     requireExpectedChainId,
     requireQAddress,
     requireRpcUrl,
 } = require("./utils/deploymentSafety");
 require('dotenv').config()
 
+const config = loadNetworkConfig()
 const provider = requireRpcUrl(process.env.RPC_URL)
 const web3 = new Web3(new Web3.providers.HttpProvider(provider))
 

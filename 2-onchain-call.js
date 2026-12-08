@@ -1,12 +1,12 @@
-const config = require("./config.json")
 const contractCompiler = require("./contract-compiler")
 const { Web3 } = require('@theqrl/web3')
 const fs = require('fs');
-const { getHexSeedFromMnemonic } = require("./utils/getHexSeedFromMnemonic");
+const { readDeployerSeed } = require("./utils/deployerSeed");
 const {
     Q_ZERO_ADDRESS,
     assertContractCode,
     assertExpectedChain,
+    loadNetworkConfig,
     requireConfirmationCount,
     requireExpectedChainId,
     requireQAddress,
@@ -15,26 +15,49 @@ const {
 } = require("./utils/deploymentSafety");
 require('dotenv').config()
 
+const config = loadNetworkConfig()
 const provider = requireRpcUrl(process.env.RPC_URL);
 const expectedChainId = requireExpectedChainId(config.chain_id)
 const requiredConfirmations = requireConfirmationCount(config.tx_required_confirmations)
 const web3 = new Web3(new Web3.providers.HttpProvider(provider))
 
-const mnemonic = process.env.MNEMONIC
-const hexseed = getHexSeedFromMnemonic(mnemonic)
 const contractAddress = requireQAddress(
     process.env.CUSTOM_ERC20_FACTORY_ADDRESS,
     "factory address"
 )
 
-if (!hexseed) {
-    console.log("You need to enter a dilithium hexseed for this to work.")
+let hexseed
+try {
+    hexseed = readDeployerSeed()
+} catch (error) {
+    console.error(error.message)
     process.exit(1)
 }
 
 const acc = web3.qrl.accounts.seedToAccount(hexseed)
 requireQAddress(acc.address, "deployer address")
-web3.qrl.wallet?.add(hexseed)
+web3.qrl.accounts.wallet.add(hexseed)
+
+// Topic 0 of TokenCreated on QRL 2.0: the whole 64-byte Keccak-512 hash of its
+// signature. Its first indexed argument, the new token, fills the next 64-byte
+// topic word.
+const TOKEN_CREATED_TOPIC = web3.qrl.abi.encodeEventSignature("TokenCreated(address,address)")
+
+/** The token a confirmed createToken receipt created, from its TokenCreated log. */
+function createdTokenAddress(receipt) {
+    const log = (receipt.logs || []).find(
+        (entry) =>
+            String(entry.address).toLowerCase() === contractAddress.toLowerCase() &&
+            Array.isArray(entry.topics) &&
+            String(entry.topics[0]).toLowerCase() === TOKEN_CREATED_TOPIC
+    )
+    if (!log) throw new Error("The receipt has no TokenCreated log from the factory")
+    const word = String(log.topics[1])
+    if (!/^0x[0-9a-fA-F]{128}$/.test(word)) {
+        throw new Error("TokenCreated carries a malformed token address topic")
+    }
+    return requireQAddress(Web3.utils.toChecksumAddress(`Q${word.slice(2)}`), "created token address")
+}
 
 const handleConfirmation = (data) => {
     fs.writeFileSync(
@@ -104,6 +127,7 @@ const createCustomQRC20Token = async () => {
         confirmations: requiredConfirmations,
         receipt: confirmedReceipt,
     })
+    console.log("Token address:", createdTokenAddress(confirmedReceipt))
 }
 
 createCustomQRC20Token().catch((error) => {
