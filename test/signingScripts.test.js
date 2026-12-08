@@ -3,6 +3,8 @@
 // upgrade that changes how the fee pair is filled, or that refuses the
 // transaction object the scripts build, fails here. No live network is used.
 //
+// The node hashes transactions and blocks with Keccak-512, as QRL 2.0 does.
+//
 // The values pinned below are the ones @theqrl/web3 1.0.3 signed for the same
 // node answers while the scripts still passed a legacy gasPrice, which 1.0.3
 // dropped (measured side by side): tip = web3's default 2.5 Shor,
@@ -27,6 +29,10 @@ const ESTIMATED_GAS = 3_000_000n;
 const FACTORY = `Q${"12".repeat(64)}`;
 const CREATED = `Q${"c0".repeat(64)}`;
 const RECEIPT_BLOCK = 0x11n;
+// QRL 2.0 hashes blocks and transactions with Keccak-512: 64 bytes each.
+const BLOCK_HASH = `0x${"22".repeat(64)}`;
+// Topic 0 of TokenCreated(address,address): the whole Keccak-512 hash.
+const TOKEN_CREATED_TOPIC = Web3.utils.keccak512("TokenCreated(address,address)");
 
 function startFakeNode() {
     const methods = [];
@@ -41,8 +47,8 @@ function startFakeNode() {
             case "qrl_getBlockByNumber":
                 return {
                     number: params[0] === "0x0" ? "0x0" : "0x20",
-                    hash: params[0] === "0x0" ? config.genesis_hash : `0x${"11".repeat(32)}`,
-                    parentHash: `0x${"00".repeat(32)}`,
+                    hash: params[0] === "0x0" ? config.genesis_hash : `0x${"11".repeat(64)}`,
+                    parentHash: `0x${"00".repeat(64)}`,
                     baseFeePerGas: `0x${BASE_FEE.toString(16)}`,
                     gasLimit: "0x1c9c380",
                     gasUsed: "0x0",
@@ -62,19 +68,34 @@ function startFakeNode() {
             case "qrl_sendRawTransaction": {
                 const raw = params[0];
                 broadcasts.push(raw);
-                const hash = Web3.utils.keccak256(raw);
+                const hash = Web3.utils.keccak512(raw);
+                const signed = TransactionFactory.fromSerializedData(Web3.utils.hexToBytes(raw)).toJSON();
+                // A call to the factory emits TokenCreated(token, owner).
+                const logs = signed.to
+                    ? [{
+                        address: signed.to,
+                        topics: [TOKEN_CREATED_TOPIC, `0x${CREATED.slice(1)}`, `0x${"00".repeat(64)}`],
+                        data: "0x",
+                        blockNumber: `0x${RECEIPT_BLOCK.toString(16)}`,
+                        blockHash: BLOCK_HASH,
+                        transactionHash: hash,
+                        transactionIndex: "0x0",
+                        logIndex: "0x0",
+                        removed: false,
+                    }]
+                    : [];
                 receipts.set(hash, {
                     transactionHash: hash,
                     transactionIndex: "0x0",
-                    blockHash: `0x${"22".repeat(32)}`,
+                    blockHash: BLOCK_HASH,
                     blockNumber: `0x${RECEIPT_BLOCK.toString(16)}`,
                     from: `Q${"00".repeat(64)}`,
                     to: null,
                     cumulativeGasUsed: "0x5208",
                     gasUsed: "0x5208",
                     effectiveGasPrice: `0x${BASE_FEE.toString(16)}`,
-                    contractAddress: CREATED,
-                    logs: [],
+                    contractAddress: signed.to ? null : CREATED,
+                    logs,
                     logsBloom: `0x${"00".repeat(256)}`,
                     status: "0x1",
                     type: "0x2",
@@ -119,9 +140,13 @@ function startFakeNode() {
 }
 
 // Run a script from a fresh directory, so no .env is read and the receipt files
-// 2-onchain-call.js writes stay out of the repository.
-function runScript(script, env) {
+// 2-onchain-call.js writes stay out of the repository. The deployer's key goes
+// in through a seed file there, as the scripts require.
+function runScript(script, env, seedText) {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "qrc20-script-"));
+    const seedFile = path.join(cwd, "deployer.seed");
+    fs.writeFileSync(seedFile, seedText, { mode: 0o600 });
+    env = { ...env, QRL_SEED_FILE: seedFile };
     return new Promise((resolve) => {
         const child = spawn(process.execPath, [path.join(repoRoot, script)], {
             cwd,
@@ -137,7 +162,7 @@ function runScript(script, env) {
             stderr += chunk;
         });
         child.on("close", (code) => {
-            const files = fs.readdirSync(cwd);
+            const files = fs.readdirSync(cwd).filter((name) => name !== "deployer.seed");
             fs.rmSync(cwd, { recursive: true, force: true });
             resolve({ code, stdout, stderr, files });
         });
@@ -163,7 +188,7 @@ test("the factory deploy signs a type 2 creation with the fee pair web3 fills", 
     const node = await startFakeNode();
     const wallet = MLDSA87.newWallet();
     try {
-        const run = await runScript("1-deploy.js", { RPC_URL: node.url, MNEMONIC: wallet.getMnemonic() });
+        const run = await runScript("1-deploy.js", { RPC_URL: node.url }, `${wallet.getMnemonic()}\n`);
         assert.equal(run.code, 0, run.stderr);
         assert.match(run.stdout, new RegExp(`Contract address: ${CREATED}`));
         const json = decodeOnlyBroadcast(node);
@@ -181,13 +206,15 @@ test("token creation signs a type 2 call to the factory with the fee pair web3 f
     const node = await startFakeNode();
     const wallet = MLDSA87.newWallet();
     try {
-        const run = await runScript("2-onchain-call.js", {
-            RPC_URL: node.url,
-            MNEMONIC: wallet.getMnemonic(),
-            CUSTOM_ERC20_FACTORY_ADDRESS: FACTORY,
-        });
+        const run = await runScript(
+            "2-onchain-call.js",
+            { RPC_URL: node.url, CUSTOM_ERC20_FACTORY_ADDRESS: FACTORY },
+            `${wallet.getHexExtendedSeed()}\n`
+        );
         assert.equal(run.code, 0, run.stderr);
         assert.deepEqual(run.files.sort(), ["confirmation.json", "receipt.json"]);
+        // The token comes from the TokenCreated log, found by its Keccak-512 topic.
+        assert.match(run.stdout, new RegExp(`Token address: ${Web3.utils.toChecksumAddress(CREATED)}`, "i"));
         const json = decodeOnlyBroadcast(node);
         expectWeb3FeePair(json);
         assert.equal(json.to.toLowerCase(), FACTORY.toLowerCase());
