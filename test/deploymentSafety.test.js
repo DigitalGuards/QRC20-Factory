@@ -51,11 +51,11 @@ test("requires an explicit chain and positive confirmation depth", () => {
 
 test("fails closed on a chain mismatch", async () => {
   const web3 = { qrl: { getChainId: async () => 1338n } };
-  await assert.rejects(() => assertExpectedChain(web3, 3151909n, config.genesis_hash), /Wrong network/);
+  await assert.rejects(() => assertExpectedChain(web3, 3151910n, config.genesis_hash), /Wrong network/);
 });
 
-test("pins v3 genesis independently of the reported chain ID", async () => {
-  assert.equal(config.chain_id, 3151909);
+test("pins block 0 independently of the reported chain ID", async () => {
+  assert.equal(config.chain_id, 3151910);
   const web3 = { qrl: {
     getChainId: async () => BigInt(config.chain_id),
     getBlock: async (tag, transactions) => {
@@ -64,12 +64,17 @@ test("pins v3 genesis independently of the reported chain ID", async () => {
       return { hash: config.genesis_hash };
     },
   } };
-  assert.equal(await assertExpectedChain(web3, 3151909n, config.genesis_hash), 3151909n);
-  await assert.rejects(() => assertExpectedChain(web3, 3151909n), /genesis_hash/);
-  web3.qrl.getBlock = async () => ({ hash: `0x${"ff".repeat(32)}` });
-  await assert.rejects(() => assertExpectedChain(web3, 3151909n, config.genesis_hash), /genesis hash mismatch/);
+  assert.equal(await assertExpectedChain(web3, 3151910n, config.genesis_hash), 3151910n);
+  await assert.rejects(() => assertExpectedChain(web3, 3151910n), /genesis_hash/);
+  web3.qrl.getBlock = async () => ({ hash: `0x${"ff".repeat(64)}` });
+  await assert.rejects(() => assertExpectedChain(web3, 3151910n, config.genesis_hash), /genesis hash mismatch/);
+  // A 32-byte block hash belongs to the network before 512-bit hashes.
+  await assert.rejects(
+    () => assertExpectedChain(web3, 3151910n, `0x${"ff".repeat(32)}`),
+    /64-byte hash/
+  );
   web3.qrl.getBlock = async () => ({});
-  await assert.rejects(() => assertExpectedChain(web3, 3151909n, config.genesis_hash), /genesis hash mismatch/);
+  await assert.rejects(() => assertExpectedChain(web3, 3151910n, config.genesis_hash), /genesis hash mismatch/);
 });
 
 test("recognizes deployed bytecode and rejects empty targets", async () => {
