@@ -1,3 +1,5 @@
+const fs = require("node:fs");
+const path = require("node:path");
 const { Web3 } = require("@theqrl/web3");
 
 const Q_ADDRESS_HEX_LENGTH = 128;
@@ -67,9 +69,22 @@ function hasDeployedCode(code) {
   return typeof code === "string" && /^0x(?:[0-9a-fA-F]{2})+$/.test(code) && !/^0x0*$/i.test(code);
 }
 
+const DEFAULT_NETWORK_CONFIG = path.join(__dirname, "..", "config.json");
+
+/**
+ * The network the scripts may act on: config.json, or the file named by
+ * QRC20_NETWORK_CONFIG for a local copy of the network. The chain and block 0
+ * checks run against it either way.
+ */
+function loadNetworkConfig(env = process.env) {
+  const file = env.QRC20_NETWORK_CONFIG ? path.resolve(env.QRC20_NETWORK_CONFIG) : DEFAULT_NETWORK_CONFIG;
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
 async function assertExpectedChain(web3, expectedChainId, expectedGenesisHash) {
-  if (typeof expectedGenesisHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(expectedGenesisHash)) {
-    throw new Error("config.genesis_hash must be an explicit 32-byte hash");
+  // On QRL 2.0 a block hash is 64 bytes (Keccak-512).
+  if (typeof expectedGenesisHash !== "string" || !/^0x[0-9a-fA-F]{128}$/.test(expectedGenesisHash)) {
+    throw new Error("config.genesis_hash must be an explicit 64-byte hash");
   }
   const actualChainId = BigInt(await web3.qrl.getChainId());
   if (actualChainId !== expectedChainId) {
@@ -153,11 +168,13 @@ async function waitForTransactionConfirmations(
 }
 
 module.exports = {
+  DEFAULT_NETWORK_CONFIG,
   Q_ADDRESS_HEX_LENGTH,
   Q_ZERO_ADDRESS,
   assertContractCode,
   assertExpectedChain,
   hasDeployedCode,
+  loadNetworkConfig,
   requireConfirmationCount,
   requireExpectedChainId,
   requireQAddress,
