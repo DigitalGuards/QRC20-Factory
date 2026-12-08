@@ -24,16 +24,20 @@ function createFakeCompiler(t, version) {
   return compilerPath;
 }
 
-test("defaults to the workspace QIP-55 Hyperion compiler", () => {
+test("defaults to the workspace Hyperion compiler location", () => {
   assert.equal(getCompilerCommand({}), DEFAULT_COMPILER_PATH);
   assert.equal(
     path.relative(__dirname, DEFAULT_COMPILER_PATH),
     path.join("..", "..", "hyperion", "build", "hypc", "hypc")
   );
+});
 
-  const identity = getCompilerIdentity(DEFAULT_COMPILER_PATH);
+test("the compiler this run selects is the qualified release", () => {
+  // The default location, or the binary HYPERION_COMPILER or HYPC_BIN names.
+  const selected = getCompilerCommand(process.env);
+  const identity = getCompilerIdentity(selected);
   assert.deepEqual(identity, {
-    path: fs.realpathSync(DEFAULT_COMPILER_PATH),
+    path: fs.realpathSync(selected),
     version: TOOLCHAIN.compilerVersion,
     sha256: TOOLCHAIN.compilerSha256,
     hyperionCommit: TOOLCHAIN.hyperionCommit,
