@@ -1,5 +1,5 @@
 {
-    "chain_id": 3151909,
-    "genesis_hash": "0xd15407991193e6c23b733dc6bf9c628deaff8f9b6e252aa0d60030952b3e3ea4",
+    "chain_id": 32382,
+    "genesis_hash": "0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7",
     "tx_required_confirmations": 2
 }
