@@ -11,7 +11,7 @@ const {
     requireRpcUrl,
     waitForTransactionConfirmations,
 } = require("./utils/deploymentSafety");
-require('dotenv').config()
+require('dotenv').config({ quiet: true })
 
 const config = loadNetworkConfig()
 const provider = requireRpcUrl(process.env.RPC_URL)

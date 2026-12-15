@@ -4,7 +4,7 @@ const {
     requireQAddress,
     requireRpcUrl,
 } = require("./utils/deploymentSafety")
-require('dotenv').config()
+require('dotenv').config({ quiet: true })
 
 const provider = requireRpcUrl(process.env.RPC_URL)
 const web3 = new Web3(new Web3.providers.HttpProvider(provider))
