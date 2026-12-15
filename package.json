@@ -20,12 +20,14 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@theqrl/wallet.js": "^6.2.4",
+    "@theqrl/wallet.js": "^6.4.0",
     "@theqrl/web3": "2.0.0",
     "dotenv": "^16.4.7"
   },
   "overrides": {
     "ws": "^8.21.0",
-    "tmp": "^0.2.7"
+    "tmp": "^0.2.7",
+    "@theqrl/wallet.js": "$@theqrl/wallet.js",
+    "@theqrl/mldsa87": "2.2.1"
   }
 }
